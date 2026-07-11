@@ -896,6 +896,45 @@ const changePassword = async (req, res) => {
   }
 };
 
+/**
+ * Accept terms and conditions
+ * @param {Object} req - Express request object
+ * @param {Object} res - Express response object
+ */
+const acceptTerms = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId);
+    if (!user) {
+      return errorResponse(res, 404, 'User not found');
+    }
+
+    user.hasAcceptedTerms = true;
+    await user.save();
+
+    // Prepare user object without sensitive fields
+    const userResponse = {
+      _id: user._id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role,
+      hasAcceptedTerms: user.hasAcceptedTerms,
+      isEmailVerified: user.isEmailVerified,
+      isActive: user.isActive,
+      profileImage: user.profileImage,
+      oauthProvider: user.oauthProvider,
+      createdAt: user.createdAt,
+    };
+
+    return successResponse(res, 200, 'Terms accepted successfully', {
+      user: userResponse
+    });
+  } catch (err) {
+    console.error('Accept terms error:', err);
+    return errorResponse(res, 500, 'Failed to accept terms');
+  }
+};
+
 module.exports = {
   sendRegistrationOtp,
   verifyRegistrationOtp,
@@ -915,4 +954,5 @@ module.exports = {
   getProfile,
   updateProfile,
   changePassword,
+  acceptTerms,
 };

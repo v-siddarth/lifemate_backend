@@ -33,6 +33,7 @@ router.post('/logout', authenticate, authController.logout);
 router.get('/profile', authenticate, authController.getProfile);
 router.put('/profile', authenticate, authController.updateProfile);
 router.put('/change-password', authenticate, validatePasswordChange, authController.changePassword);
+router.post('/accept-terms', authenticate, authController.acceptTerms);
 
 // OAuth route aliases (mirror /api/oauth/* under /api/auth/*)
 router.get('/google', oauthController.startGoogle);
