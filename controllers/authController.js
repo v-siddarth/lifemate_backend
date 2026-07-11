@@ -903,7 +903,7 @@ const changePassword = async (req, res) => {
  */
 const acceptTerms = async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId);
+    const user = await User.findById(req.user._id);
     if (!user) {
       return errorResponse(res, 404, 'User not found');
     }
