@@ -46,7 +46,7 @@ const jobSchema = new mongoose.Schema({
   // Filters
   jobType: {
     type: String,
-    enum: ['Full-time', 'Part-time', 'Contract', 'Freelance', 'Internship', 'Volunteer'],
+    enum: ['Full-time', 'Part-time', 'Contract', 'Freelance', 'Internship', 'Locum'],
     default: 'Full-time',
     index: true,
   },

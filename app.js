@@ -148,6 +148,13 @@ app.use((err, req, res, _next) => {
     return errorResponse(res, 401, 'Token expired');
   }
 
+  if (err.name === 'MulterError') {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return errorResponse(res, 400, 'File too large');
+    }
+    return errorResponse(res, 400, `Upload error: ${err.message}`);
+  }
+
   return errorResponse(res, err.status || 500, err.message || 'Internal server error');
 });
 

@@ -495,11 +495,11 @@ const jobSeekerSchema = new mongoose.Schema({
     }],
     preferredJobTypes: [{
       type: String,
-      enum: ['Full-time', 'Part-time', 'Contract', 'Freelance', 'Internship', 'Volunteer'],
+      enum: ['Full-time', 'Part-time', 'Contract', 'Freelance', 'Internship', 'Locum'],
     }],
     preferredShifts: [{
       type: String,
-      enum: ['Day', 'Night', 'Rotating', 'Flexible'],
+      enum: ['Fixed Shift', 'Rotational Shift', 'Night Shift', 'Day', 'Night', 'Rotating', 'Flexible'],
     }],
     expectedSalary: {
       min: {
@@ -663,6 +663,10 @@ const jobSeekerSchema = new mongoose.Schema({
       default: true,
     },
     allowDirectMessages: {
+      type: Boolean,
+      default: true,
+    },
+    showCertificates: {
       type: Boolean,
       default: true,
     },

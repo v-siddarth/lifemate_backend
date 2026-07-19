@@ -1,25 +1,15 @@
 const PDFDocument = require("pdfkit");
+const QRCode = require("qrcode");
 const { uploadToDrive, RESUME_FOLDER_ID } = require("../config/googleDrive");
 
-/**
- * PDF Service for generating resume PDFs
- * Uses PDFKit for PDF generation and Google Drive for storage
- */
-
-/**
- * Format date to readable string
- */
 function formatDate(date) {
   if (!date) return "Present";
   const d = new Date(date);
   return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
-/**
- * Check if we need a new page
- */
 function checkPageBreak(doc, spaceNeeded = 100) {
-  if (doc.y + spaceNeeded > doc.page.height - 50) {
+  if (doc.y + spaceNeeded > doc.page.height - doc.page.margins.bottom) {
     doc.addPage();
     return true;
   }
@@ -29,10 +19,11 @@ function checkPageBreak(doc, spaceNeeded = 100) {
 /**
  * Generate PDF from resume data
  * @param {Object} resumeData - Resume data from Resume model
+ * @param {Object} options - Additional options including user and jobSeeker details
  * @returns {Promise<Buffer>} - PDF buffer
  */
-async function generateResumePDF(resumeData) {
-  return new Promise((resolve, reject) => {
+async function generateResumePDF(resumeData, options = {}) {
+  return new Promise(async (resolve, reject) => {
     try {
       const doc = new PDFDocument({
         size: "A4",
@@ -45,19 +36,15 @@ async function generateResumePDF(resumeData) {
       doc.on("end", () => resolve(Buffer.concat(chunks)));
       doc.on("error", reject);
 
-      // Get styling options
       const { styling = {} } = resumeData;
       const primaryColor = styling.primaryColor || "#000000";
       const accentColor = styling.accentColor || "#4169E1";
       const fontSize = styling.fontSize || 10;
+      const { user, jobSeeker } = options;
 
-      // Helper function to add section header with separator line
       const addSectionHeader = (title) => {
         checkPageBreak(doc, 80);
-
         doc.moveDown(0.5);
-
-        // Add light gray separator line before section
         const lineY = doc.y;
         doc
           .moveTo(doc.page.margins.left, lineY)
@@ -67,7 +54,6 @@ async function generateResumePDF(resumeData) {
           .stroke();
 
         doc.moveDown(0.3);
-        // Always start headers at left margin to keep alignment consistent
         doc.x = doc.page.margins.left;
         doc
           .fontSize(11)
@@ -81,403 +67,280 @@ async function generateResumePDF(resumeData) {
         doc.font("Helvetica").fillColor(primaryColor);
       };
 
-      const maxWidth =
-        doc.page.width - doc.page.margins.left - doc.page.margins.right;
-
-      // 1. HEADER - Personal Information
-      const { personalInfo } = resumeData;
+      const { personalInfo, careerMedExclusive } = resumeData;
       if (!personalInfo || !personalInfo.fullName) {
-        return reject(new Error("Personal info with fullName is required to generate PDF"));
+        return reject(new Error("Personal info with fullName is required"));
       }
 
+      // Generate QR Code if careerMedProfileUrl exists
+      let qrCodeBuffer = null;
+      if (personalInfo.careerMedProfileUrl) {
+        try {
+          const qrDataUrl = await QRCode.toDataURL(personalInfo.careerMedProfileUrl);
+          qrCodeBuffer = Buffer.from(qrDataUrl.split(',')[1], 'base64');
+        } catch (e) {
+          console.error("Failed to generate QR Code", e);
+        }
+      }
+
+      // 1. Header (Name and QR Code)
+      const startY = doc.y;
       doc
         .fontSize(26)
         .font("Helvetica-Bold")
         .fillColor("#000000")
-        .text(personalInfo.fullName || "N/A", { align: "left" });
+        .text(personalInfo.fullName, { align: "left" });
 
-      doc.moveDown(0.3);
-
-      // Contact info line
-      const contactInfo = [];
-      if (personalInfo.email) contactInfo.push(personalInfo.email);
-      if (personalInfo.phone) contactInfo.push(personalInfo.phone);
-      if (personalInfo.linkedIn)
-        contactInfo.push(
-          personalInfo.linkedIn.replace(
-            "https://linkedin.com/in/",
-            "linkedin.com/"
-          )
-        );
-      if (personalInfo.github)
-        contactInfo.push(
-          personalInfo.github.replace("https://github.com/", "github.com/")
-        );
-      if (personalInfo.website) contactInfo.push(personalInfo.website);
-
-      if (contactInfo.length > 0) {
-        doc
-          .fontSize(9)
-          .font("Helvetica")
-          .fillColor("#666666")
-          .text(contactInfo.join(" • "), { align: "left" });
+      if (qrCodeBuffer) {
+        doc.image(qrCodeBuffer, doc.page.width - doc.page.margins.right - 50, startY, { width: 50 });
       }
-
-      // Add horizontal line after contact info
-      doc.moveDown(0.3);
-      const headerLineY = doc.y;
-      doc
-        .moveTo(doc.page.margins.left, headerLineY)
-        .lineTo(doc.page.width - doc.page.margins.right, headerLineY)
-        .strokeColor("#CCCCCC")
-        .lineWidth(1)
-        .stroke();
+      
+      // Verified Badges (CareerMed Exclusive)
+      let badges = [];
+      if (careerMedExclusive?.showVerifiedBadge && jobSeeker?.backgroundVerificationStatus === 'Verified') badges.push("✓ Profile Verified");
+      if (careerMedExclusive?.showRegistrationVerified && jobSeeker?.professionalInfo?.councilNo) badges.push("✓ Registration Verified");
+      if (careerMedExclusive?.showMobileVerified && user?.isMobileVerified) badges.push("✓ Mobile Verified");
+      if (careerMedExclusive?.showEmailVerified && user?.isVerified) badges.push("✓ Email Verified");
+      
+      if (badges.length > 0) {
+        doc.moveDown(0.2);
+        doc.fontSize(9).font("Helvetica-Oblique").fillColor("#28a745").text(badges.join("  |  "));
+      }
 
       doc.moveDown(0.5);
 
-      // PROFESSIONAL SUMMARY SECTION
-      if (resumeData.summary && resumeData.summary.trim()) {
-        addSectionHeader("PROFESSIONAL SUMMARY");
+      // Contact & Basic Info
+      doc.fontSize(fontSize).font("Helvetica").fillColor(primaryColor);
+      const contactInfo = [];
+      if (personalInfo.email) contactInfo.push(`Email: ${personalInfo.email}`);
+      if (personalInfo.phone) contactInfo.push(`Phone: ${personalInfo.phone}`);
+      if (personalInfo.whatsappNumber) contactInfo.push(`WhatsApp: ${personalInfo.whatsappNumber}`);
+      if (personalInfo.linkedIn) contactInfo.push(`LinkedIn: ${personalInfo.linkedIn}`);
+      if (personalInfo.gender) contactInfo.push(`Gender: ${personalInfo.gender}`);
+      if (personalInfo.nationality) contactInfo.push(`Nationality: ${personalInfo.nationality}`);
+      if (personalInfo.maritalStatus) contactInfo.push(`Marital Status: ${personalInfo.maritalStatus}`);
+      
+      // Address
+      if (personalInfo.address?.city) {
+        const addr = [personalInfo.address.city, personalInfo.address.state, personalInfo.address.country].filter(Boolean).join(", ");
+        contactInfo.push(`Location: ${addr}`);
+      }
+
+      doc.text(contactInfo.join(" | "), { align: "left" });
+
+      // 2. Professional Details
+      const { professionalDetails } = resumeData;
+      if (professionalDetails && (professionalDetails.currentDesignation || professionalDetails.totalExperience)) {
+        addSectionHeader("Professional Details");
+        const details = [];
+        if (professionalDetails.currentDesignation) details.push(`Designation: ${professionalDetails.currentDesignation}`);
+        if (professionalDetails.department) details.push(`Department: ${professionalDetails.department}`);
+        if (professionalDetails.currentEmployer) details.push(`Current Employer: ${professionalDetails.currentEmployer}`);
+        if (professionalDetails.totalExperience) details.push(`Total Experience: ${professionalDetails.totalExperience} years`);
+        if (professionalDetails.employmentTypePreferred?.length) details.push(`Preferred Type: ${professionalDetails.employmentTypePreferred.join(', ')}`);
+        if (professionalDetails.preferredShifts?.length) details.push(`Preferred Shift: ${professionalDetails.preferredShifts.join(', ')}`);
+        if (professionalDetails.noticePeriod) details.push(`Notice Period: ${professionalDetails.noticePeriod}`);
+        
+        doc.fontSize(fontSize).text(details.join(" | "));
+      }
+
+      // 3. Professional Summary
+      if (resumeData.summary) {
+        addSectionHeader("Professional Summary");
+        doc.fontSize(fontSize).text(resumeData.summary, { align: "justify" });
+      }
+
+      // 4. Career Objective
+      if (resumeData.careerObjective) {
+        addSectionHeader("Career Objective");
+        doc.fontSize(fontSize).text(resumeData.careerObjective, { align: "justify" });
+      }
+
+      // 5. Educational Qualifications
+      if (resumeData.education && resumeData.education.length > 0) {
+        const visibleEd = resumeData.education.filter(e => e.isVisible !== false);
+        if (visibleEd.length > 0) {
+          addSectionHeader("Educational Qualifications");
+          visibleEd.forEach((ed) => {
+            checkPageBreak(doc, 40);
+            doc.font("Helvetica-Bold").text(ed.degree + (ed.field ? ` in ${ed.field}` : ''));
+            doc.font("Helvetica").text(`${ed.institution}${ed.university ? `, ${ed.university}` : ''}`);
+            doc.text(`${ed.yearOfCompletion} ${ed.grade ? `| Grade: ${ed.grade}` : ''}`);
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 6. Registration / License Details
+      if (resumeData.registrationDetails && resumeData.registrationDetails.length > 0) {
+        const visibleReg = resumeData.registrationDetails.filter(r => r.isVisible !== false);
+        if (visibleReg.length > 0) {
+          addSectionHeader("Registration / License Details");
+          visibleReg.forEach((reg) => {
+            checkPageBreak(doc, 30);
+            doc.font("Helvetica-Bold").text(`${reg.registrationType} - ${reg.registrationNumber}`);
+            doc.font("Helvetica").text(`Authority: ${reg.authority} | Valid Till: ${formatDate(reg.validTill)}`);
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 7. Work Experience
+      if (resumeData.workExperience && resumeData.workExperience.length > 0) {
+        const visibleExp = resumeData.workExperience.filter(e => e.isVisible !== false);
+        if (visibleExp.length > 0) {
+          addSectionHeader("Work Experience");
+          visibleExp.forEach((exp) => {
+            checkPageBreak(doc, 60);
+            doc.font("Helvetica-Bold").text(exp.position);
+            doc.font("Helvetica-Oblique").text(`${exp.company}${exp.location ? `, ${exp.location}` : ''}`);
+            const dateStr = `${formatDate(exp.startDate)} - ${exp.isCurrent ? "Present" : formatDate(exp.endDate)}`;
+            doc.font("Helvetica").text(dateStr);
+            if (exp.department) doc.text(`Department: ${exp.department}`);
+            if (exp.description) {
+              doc.moveDown(0.2);
+              doc.text(exp.description);
+            }
+            if (exp.achievements && exp.achievements.length > 0) {
+              doc.moveDown(0.2);
+              doc.font("Helvetica-Bold").text("Key Achievements:");
+              doc.font("Helvetica");
+              exp.achievements.forEach(ach => doc.text(`• ${ach}`));
+            }
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 8-10. Skills (Areas of Expertise, Technical, Clinical)
+      const renderSkillList = (title, skillsArray) => {
+        if (skillsArray && skillsArray.length > 0) {
+          addSectionHeader(title);
+          doc.fontSize(fontSize).text(skillsArray.join(" • "));
+        }
+      };
+      
+      renderSkillList("Areas of Expertise", resumeData.areasOfExpertise);
+      renderSkillList("Technical Skills", resumeData.technicalSkills);
+      renderSkillList("Clinical / Professional Skills", resumeData.clinicalSkills);
+
+      // 11. Certifications
+      if (resumeData.certifications && resumeData.certifications.length > 0) {
+        const visibleCert = resumeData.certifications.filter(c => c.isVisible !== false);
+        if (visibleCert.length > 0) {
+          addSectionHeader("Certifications");
+          visibleCert.forEach((cert) => {
+            checkPageBreak(doc, 30);
+            doc.font("Helvetica-Bold").text(cert.name);
+            doc.font("Helvetica").text(`${cert.issuingOrganization} | Issued: ${formatDate(cert.issueDate)}`);
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 12. Workshops
+      if (resumeData.workshops && resumeData.workshops.length > 0) {
+        const visibleWorkshops = resumeData.workshops.filter(w => w.isVisible !== false);
+        if (visibleWorkshops.length > 0) {
+          addSectionHeader("Workshops / CMEs / Conferences");
+          visibleWorkshops.forEach((w) => {
+            checkPageBreak(doc, 30);
+            doc.font("Helvetica-Bold").text(w.event);
+            doc.font("Helvetica").text(`${w.organization} | ${w.year} | Role: ${w.role}`);
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 13-14. Research & Awards
+      renderSkillList("Research & Publications", resumeData.researchPublications);
+      renderSkillList("Awards & Achievements", resumeData.awards);
+
+      // 15. Projects
+      if (resumeData.projects && resumeData.projects.length > 0) {
+        const visibleProj = resumeData.projects.filter(p => p.isVisible !== false);
+        if (visibleProj.length > 0) {
+          addSectionHeader("Projects");
+          visibleProj.forEach((proj) => {
+            checkPageBreak(doc, 40);
+            doc.font("Helvetica-Bold").text(proj.title);
+            if (proj.description) doc.font("Helvetica").text(proj.description);
+            if (proj.url) doc.fillColor(accentColor).text(proj.url).fillColor(primaryColor);
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 16. Languages
+      if (resumeData.languages && resumeData.languages.length > 0) {
+        const visibleLang = resumeData.languages.filter(l => l.isVisible !== false);
+        if (visibleLang.length > 0) {
+          addSectionHeader("Languages Known");
+          visibleLang.forEach((l) => {
+            checkPageBreak(doc, 20);
+            const prof = [];
+            if (l.read) prof.push("Read");
+            if (l.write) prof.push("Write");
+            if (l.speak) prof.push("Speak");
+            doc.font("Helvetica").text(`${l.name} - ${prof.join(", ")}`);
+          });
+        }
+      }
+
+      // 17-20. Memberships & Soft Skills
+      renderSkillList("Professional Memberships", resumeData.professionalMemberships);
+      renderSkillList("Computer Skills", resumeData.computerSkills);
+      renderSkillList("Soft Skills", resumeData.softSkills);
+      renderSkillList("Volunteer Work", resumeData.volunteerWork);
+
+      // 21. References
+      if (resumeData.references && resumeData.references.length > 0) {
+        const visibleRefs = resumeData.references.filter(r => r.isVisible !== false);
+        if (visibleRefs.length > 0) {
+          addSectionHeader("References");
+          visibleRefs.forEach((ref) => {
+            checkPageBreak(doc, 30);
+            doc.font("Helvetica-Bold").text(ref.name);
+            doc.font("Helvetica").text(`${ref.designation}, ${ref.organization}`);
+            doc.text(`${ref.email} | ${ref.mobile}`);
+            doc.moveDown(0.5);
+          });
+        }
+      }
+
+      // 22. Declaration
+      if (resumeData.declaration && resumeData.declaration.text) {
+        addSectionHeader("Declaration");
+        doc.font("Helvetica-Oblique").text(`"${resumeData.declaration.text}"`);
+        doc.moveDown();
+        doc.font("Helvetica").text(`Date: ${resumeData.declaration.date ? formatDate(resumeData.declaration.date) : ''}`);
+        doc.text(`Place: ${resumeData.declaration.place || ''}`);
+      }
+
+      // Footer
+      const pages = doc.bufferedPageRange();
+      for (let i = 0; i < pages.count; i++) {
+        doc.switchToPage(i);
+        const footerY = doc.page.height - 40;
+        doc
+          .moveTo(doc.page.margins.left, footerY - 10)
+          .lineTo(doc.page.width - doc.page.margins.right, footerY - 10)
+          .strokeColor("#E0E0E0")
+          .lineWidth(0.5)
+          .stroke();
 
         doc
-          .fontSize(fontSize)
+          .fontSize(8)
           .font("Helvetica")
-          .fillColor(primaryColor)
-          .text(resumeData.summary, {
-            align: "left",
-            width: maxWidth,
-            lineGap: 3,
-          });
-
-        doc.moveDown(0.4);
+          .fillColor("#999999")
+          .text(
+            `Generated by CareerMed | Page ${i + 1} of ${pages.count}`,
+            doc.page.margins.left,
+            footerY,
+            { align: "center", width: doc.page.width - doc.page.margins.left - doc.page.margins.right }
+          );
       }
 
-      // WORK EXPERIENCE SECTION
-      if (resumeData.workExperience && resumeData.workExperience.length > 0) {
-        const visibleExp = resumeData.workExperience.filter(
-          (exp) => exp.isVisible !== false
-        );
-        if (visibleExp.length > 0) {
-          addSectionHeader("WORK EXPERIENCE");
-
-          visibleExp.forEach((exp, index) => {
-            checkPageBreak(doc, 80);
-
-            const startDate = formatDate(exp.startDate);
-            const endDate = exp.isCurrent ? "Present" : formatDate(exp.endDate);
-            const dateText = `${startDate} - ${endDate}`;
-
-            doc
-              .fontSize(10)
-              .font("Helvetica-Bold")
-              .fillColor("#000000")
-              .text(exp.position || "Position", { continued: true });
-
-            const posText = exp.position || "Position";
-            const textWidth = doc.widthOfString(posText);
-            const pageWidth = maxWidth;
-            const dateWidth = doc.widthOfString(dateText);
-            const spacesNeeded = pageWidth - textWidth - dateWidth - 20;
-
-            doc
-              .fontSize(9)
-              .font("Helvetica")
-              .fillColor("#666666")
-              .text(
-                " ".repeat(Math.max(1, Math.floor(spacesNeeded / 3))) + dateText
-              );
-
-            doc
-              .fontSize(9)
-              .font("Helvetica")
-              .fillColor("#D2691E")
-              .text(exp.company || "Company");
-
-            if (exp.location) {
-              doc
-                .fontSize(9)
-                .font("Helvetica")
-                .fillColor("#666666")
-                .text(exp.location);
-            }
-
-            if (exp.description) {
-              doc.moveDown(0.1);
-              doc
-                .fontSize(9)
-                .font("Helvetica")
-                .fillColor("#333333")
-                .text(exp.description, { width: maxWidth });
-            }
-
-            if (exp.achievements && exp.achievements.length > 0) {
-              doc.moveDown(0.1);
-              exp.achievements.forEach((achievement) => {
-                doc
-                  .fontSize(9)
-                  .font("Helvetica")
-                  .fillColor("#333333")
-                  .text(`• ${achievement}`, { indent: 0, paragraphGap: 2 });
-              });
-            }
-
-            if (index < visibleExp.length - 1) {
-              doc.moveDown(0.6);
-            }
-          });
-        }
-      }
-
-      // EDUCATION SECTION
-      if (resumeData.education && resumeData.education.length > 0) {
-        const visibleEdu = resumeData.education.filter(
-          (edu) => edu.isVisible !== false
-        );
-        if (visibleEdu.length > 0) {
-          addSectionHeader("EDUCATION");
-
-          visibleEdu.forEach((edu, index) => {
-            checkPageBreak(doc, 60);
-
-            doc
-              .fontSize(10)
-              .font("Helvetica-Bold")
-              .fillColor("#000000")
-              .text(`${edu.degree} in ${edu.field}`);
-
-            doc
-              .fontSize(9)
-              .font("Helvetica")
-              .fillColor("#D2691E")
-              .text(edu.institution);
-
-            if (edu.yearOfCompletion) {
-              doc
-                .fontSize(9)
-                .font("Helvetica")
-                .fillColor("#666666")
-                .text(`${edu.yearOfCompletion}`);
-            }
-
-            if (edu.grade) {
-              doc
-                .fontSize(9)
-                .font("Helvetica")
-                .fillColor("#666666")
-                .text(`Grade: ${edu.grade}`);
-            }
-
-            if (index < visibleEdu.length - 1) {
-              doc.moveDown(0.5);
-            }
-          });
-        }
-      }
-
-      // SKILLS SECTION
-      if (resumeData.skills && resumeData.skills.length > 0) {
-        const visibleSkills = resumeData.skills.filter(
-          (skill) => skill.isVisible !== false
-        );
-        if (visibleSkills.length > 0) {
-          addSectionHeader("SKILLS");
-
-          let xPos = doc.page.margins.left;
-          const badgeHeight = 18;
-          const badgePadding = 10;
-          const badgeSpacing = 8;
-          const lineHeight = 26;
-          let currentLineY = doc.y;
-
-          visibleSkills.forEach((skill, index) => {
-            const skillText = skill.name;
-            doc.fontSize(9).font("Helvetica");
-            const textWidthVal = doc.widthOfString(skillText);
-            const badgeWidth = textWidthVal + badgePadding * 2;
-            const pageWidthVal = doc.page.width - doc.page.margins.right;
-
-            if (xPos + badgeWidth > pageWidthVal && index > 0) {
-              xPos = doc.page.margins.left;
-              currentLineY += lineHeight;
-            }
-
-            doc
-              .roundedRect(xPos, currentLineY, badgeWidth, badgeHeight, 4)
-              .fillAndStroke("#E8E8E8", "#E8E8E8");
-
-            doc
-              .fontSize(9)
-              .font("Helvetica")
-              .fillColor("#333333")
-              .text(skillText, xPos + badgePadding, currentLineY + 4, {
-                width: textWidthVal,
-                lineBreak: false,
-              });
-
-            xPos += badgeWidth + badgeSpacing;
-          });
-
-          doc.y = currentLineY + badgeHeight + 5;
-          // Reset x so the next section header starts at left margin
-          doc.x = doc.page.margins.left;
-          doc.moveDown(0.3);
-        }
-      }
-
-      // PROJECTS SECTION
-      if (resumeData.projects && resumeData.projects.length > 0) {
-        const visibleProjects = resumeData.projects.filter(
-          (proj) => proj.isVisible !== false
-        );
-        if (visibleProjects.length > 0) {
-          addSectionHeader("PROJECTS");
-
-          visibleProjects.forEach((proj, index) => {
-            checkPageBreak(doc, 60);
-
-            doc
-              .fontSize(10)
-              .font("Helvetica-Bold")
-              .fillColor(primaryColor)
-              .text(proj.title, { continued: true });
-
-            if (proj.technologies && proj.technologies.length > 0) {
-              doc
-                .font("Helvetica-Oblique")
-                .fontSize(9)
-                .fillColor("#333333")
-                .text(` | ${proj.technologies.join(", ")}`, {
-                  continued: true,
-                });
-            }
-
-            if (proj.url) {
-              doc
-                .font("Helvetica-Bold")
-                .fillColor("#0066cc")
-                .text(` | Link`, { link: proj.url, underline: true });
-            } else {
-              doc.text("");
-            }
-
-            if (proj.description) {
-              doc.moveDown(0.1);
-              doc
-                .fontSize(9)
-                .font("Helvetica")
-                .fillColor(primaryColor)
-                .text(`• ${proj.description}`, { indent: 0, width: maxWidth });
-            }
-
-            if (index < visibleProjects.length - 1) {
-              doc.moveDown(0.4);
-            }
-          });
-        }
-      }
-
-      // CUSTOM SECTIONS
-      if (resumeData.customSections && resumeData.customSections.length > 0) {
-        const visibleSections = resumeData.customSections.filter(
-          (sec) => sec.isVisible !== false
-        );
-        if (visibleSections.length > 0) {
-          addSectionHeader("EXTRACURRICULAR AND ACHIEVEMENTS");
-
-          visibleSections.forEach((section) => {
-            if (section.items && section.items.length > 0) {
-              section.items.forEach((item) => {
-                doc
-                  .fontSize(9)
-                  .font("Helvetica")
-                  .fillColor(primaryColor)
-                  .text(`• ${item}`, { align: "left" });
-              });
-            } else if (section.content) {
-              doc
-                .fontSize(9)
-                .font("Helvetica")
-                .fillColor(primaryColor)
-                .text(`• ${section.content}`, { align: "left" });
-            }
-          });
-        }
-      }
-
-      // CERTIFICATIONS SECTION
-      if (resumeData.certifications && resumeData.certifications.length > 0) {
-        const visibleCerts = resumeData.certifications.filter(
-          (cert) => cert.isVisible !== false
-        );
-        if (visibleCerts.length > 0) {
-          addSectionHeader("CERTIFICATIONS");
-
-          visibleCerts.forEach((cert, index) => {
-            doc
-              .fontSize(10)
-              .font("Helvetica-Bold")
-              .fillColor("#000000")
-              .text(`• ${cert.name}`, { align: "left" });
-
-            doc
-              .fontSize(9)
-              .font("Helvetica")
-              .fillColor("#D2691E")
-              .text(`  ${cert.issuingOrganization}`, { align: "left" });
-
-            const dateInfo = [];
-            if (cert.issueDate) {
-              const issueDate = formatDate(cert.issueDate);
-              dateInfo.push(`Issued: ${issueDate}`);
-            }
-            if (cert.expiryDate) {
-              const expiryDate = formatDate(cert.expiryDate);
-              dateInfo.push(`Expires: ${expiryDate}`);
-            }
-            
-            if (dateInfo.length > 0) {
-              doc
-                .fontSize(8)
-                .font("Helvetica")
-                .fillColor("#666666")
-                .text(`  ${dateInfo.join(" | ")}`, { align: "left" });
-            }
-
-            if (cert.credentialId) {
-              doc
-                .fontSize(8)
-                .font("Helvetica")
-                .fillColor("#666666")
-                .text(`  ID: ${cert.credentialId}`, { align: "left" });
-            }
-
-            if (index < visibleCerts.length - 1) {
-              doc.moveDown(0.4);
-            }
-          });
-        }
-      }
-
-      // LANGUAGES SECTION
-      if (resumeData.languages && resumeData.languages.length > 0) {
-        const visibleLangs = resumeData.languages.filter(
-          (lang) => lang.isVisible !== false
-        );
-        if (visibleLangs.length > 0) {
-          addSectionHeader("LANGUAGES");
-
-          const langText = visibleLangs
-            .map((lang) => `${lang.name} (${lang.proficiency})`)
-            .join(", ");
-          doc
-            .fontSize(9)
-            .font("Helvetica")
-            .fillColor(primaryColor)
-            .text(langText, { width: maxWidth });
-        }
-      }
-
-      // Finalize PDF
       doc.end();
     } catch (error) {
       reject(error);
@@ -486,38 +349,23 @@ async function generateResumePDF(resumeData) {
 }
 
 /**
- * Generate and upload resume PDF to Google Drive
- * @param {Object} resumeData - Resume data
- * @param {String} jobSeekerId - JobSeeker ID for file naming
- * @returns {Promise<Object>} - Drive upload result
+ * Generate PDF and upload to Google Drive
  */
-async function generateAndUploadResumePDF(resumeData, _jobSeekerId) {
+async function generateAndUploadResumePDF(resumeData, _jobSeekerId, options = {}) {
   try {
-    // Validate required data before generating
-    if (!resumeData || !resumeData.personalInfo || !resumeData.personalInfo.fullName) {
-      throw new Error("Resume must have personalInfo with fullName to generate PDF");
-    }
+    const pdfBuffer = await generateResumePDF(resumeData, options);
+    const fileName = `${resumeData.personalInfo?.fullName?.replace(/[^a-z0-9]/gi, "_") || "Resume"}_${Date.now()}.pdf`;
 
-    const pdfBuffer = await generateResumePDF(resumeData);
-
-    const fileName = `${(resumeData.title || "resume").replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}.pdf`;
-
-    const driveResult = await uploadToDrive(
-      pdfBuffer,
-      fileName,
-      RESUME_FOLDER_ID
-    );
+    const uploadResult = await uploadToDrive(pdfBuffer, fileName, "application/pdf", RESUME_FOLDER_ID);
 
     return {
-      url: driveResult.webViewLink,
-      driveFileId: driveResult.fileId,
-      bytes: driveResult.size,
-      filename: fileName,
-      generatedAt: new Date(),
+      url: uploadResult.webViewLink,
+      driveFileId: uploadResult.id,
+      fileName,
     };
   } catch (error) {
-    console.error("PDF generation/upload error:", error);
-    throw new Error(`Failed to generate resume PDF: ${error.message}`);
+    console.error("Error in generateAndUploadResumePDF:", error);
+    throw error;
   }
 }
 

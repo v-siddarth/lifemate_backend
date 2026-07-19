@@ -27,47 +27,20 @@ exports.listResumes = async (req, res) => {
 exports.buildResume = async (req, res) => {
   try {
     const userId = req.user._id;
-    const { title, autoPopulate, personalInfo, summary, styling } = req.body;
-
+    
+    // The frontend sends the fully constructed resume object (including auto-populated data)
     const resumeData = {
+      ...req.body,
       userId,
-      title: title || 'My Resume',
-      personalInfo,
-      summary,
-      styling,
-      workExperience: [],
-      education: [],
-      skills: [],
-      certifications: [],
-      projects: [],
     };
 
-    if (autoPopulate) {
-      const jobSeeker = await JobSeeker.findOne({ user: userId }).populate(
-        'user',
-        'firstName lastName email'
-      );
-
-      if (jobSeeker) {
-        resumeData.personalInfo = {
-          fullName: `${jobSeeker.user.firstName} ${jobSeeker.user.lastName}`,
-          email: jobSeeker.user.email,
-          phone: jobSeeker.phone || personalInfo?.phone || '',
-          linkedIn: jobSeeker.linkedIn || personalInfo?.linkedIn || '',
-          github: personalInfo?.github || '',
-          website: personalInfo?.website || '',
-          address: jobSeeker.address || personalInfo?.address || {},
-        };
-
-        if (jobSeeker.workExperience) resumeData.workExperience = jobSeeker.workExperience;
-        if (jobSeeker.education) resumeData.education = jobSeeker.education;
-        if (jobSeeker.skills) resumeData.skills = jobSeeker.skills;
-        if (jobSeeker.certifications) resumeData.certifications = jobSeeker.certifications;
-        if (jobSeeker.summary) resumeData.summary = jobSeeker.summary;
-      }
+    const isFirstResume = (await Resume.countDocuments({ userId })) === 0;
+    if (isFirstResume) {
+      resumeData.isDefault = true;
     }
 
     const resume = await Resume.create(resumeData);
+
     return successResponse(res, 201, 'Resume created successfully', { resume });
   } catch (error) {
     console.error('Build resume error:', error);
@@ -269,7 +242,10 @@ exports.generatePDF = async (req, res) => {
 
     const jobSeeker = await JobSeeker.findOne({ user: userId });
 
-    const pdfResult = await generateAndUploadResumePDF(resume.toObject(), jobSeeker._id.toString());
+    const pdfResult = await generateAndUploadResumePDF(resume.toObject(), jobSeeker._id.toString(), {
+      user: req.user,
+      jobSeeker: jobSeeker.toObject(),
+    });
 
     resume.pdfUrl = pdfResult.url;
     resume.pdfDriveFileId = pdfResult.driveFileId;

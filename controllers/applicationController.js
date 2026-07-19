@@ -476,7 +476,7 @@ exports.listEmployerApplications = async (req, res) => {
         .populate({
           path: "jobSeeker",
           select:
-            "title specializations experience resume coverLetter professionalInfo personalInfo",
+            "title specializations experience resume coverLetter professionalInfo personalInfo privacySettings",
           populate: {
             path: "user",
             select: "firstName lastName email phone profileImage",
@@ -507,7 +507,7 @@ exports.getById = async (req, res) => {
       .populate({
         path: "jobSeeker",
         select:
-          "title bio specializations experience education workExperience skills certifications resume coverLetter personalInfo professionalInfo profileCompletion",
+          "title bio specializations experience education workExperience skills certifications resume coverLetter personalInfo professionalInfo profileCompletion privacySettings",
         populate: {
           path: "user",
           select: "firstName lastName email phone profileImage role",
@@ -782,7 +782,7 @@ exports.getApplicationById = async (req, res) => {
       .populate({
         path: "jobSeeker",
         select:
-          "user summary professionalSummary skills workExperience education resume",
+          "user summary professionalSummary skills workExperience education resume privacySettings",
         populate: [
           {
             path: "user",

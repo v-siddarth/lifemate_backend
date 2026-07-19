@@ -20,7 +20,7 @@ cloudinary.config({
 const uploadToCloudinary = async (fileBuffer, folder = 'lifemate', resourceType = 'auto') => {
   try {
     return new Promise((resolve, reject) => {
-      cloudinary.uploader.upload_stream(
+      const stream = cloudinary.uploader.upload_stream(
         {
           folder,
           resource_type: resourceType,
@@ -34,7 +34,11 @@ const uploadToCloudinary = async (fileBuffer, folder = 'lifemate', resourceType 
             resolve(result);
           }
         }
-      ).end(fileBuffer);
+      );
+      stream.on('error', (err) => {
+        reject(err);
+      });
+      stream.end(fileBuffer);
     });
   } catch (error) {
     throw new Error(`Cloudinary upload failed: ${error.message}`);
