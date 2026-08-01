@@ -25,9 +25,16 @@ const resumeSchema = new mongoose.Schema({
     default: 'Other',
   },
 
+  tier: {
+    type: String,
+    enum: ['Free', 'Premium'],
+    default: 'Free',
+  },
+
   // 1. Personal Information
   personalInfo: {
     fullName: { type: String, required: [true, 'Full name is required'], trim: true },
+    photoUrl: { type: String, trim: true },
     gender: { type: String, trim: true },
     dateOfBirth: { type: Date },
     nationality: { type: String, trim: true },
@@ -150,12 +157,33 @@ const resumeSchema = new mongoose.Schema({
     role: { type: String, trim: true },
     isVisible: { type: Boolean, default: true },
   }],
+  workshopDetails: [{
+    name: { type: String, trim: true },
+    yearMonth: { type: String, trim: true },
+    organization: { type: String, trim: true },
+    role: { type: String, trim: true }, // Faculty/delegate
+    isVisible: { type: Boolean, default: true },
+  }],
 
   // 13. Research / Publications
   researchPublications: [{ type: String, trim: true }],
+  researchDetails: [{
+    type: { type: String, trim: true },
+    articleName: { type: String, trim: true },
+    journal: { type: String, trim: true },
+    year: { type: Number },
+    issue: { type: String, trim: true },
+    isVisible: { type: Boolean, default: true },
+  }],
 
   // 14. Awards & Achievements
   awards: [{ type: String, trim: true }],
+  awardDetails: [{
+    name: { type: String, trim: true },
+    year: { type: Number },
+    awardedBy: { type: String, trim: true },
+    isVisible: { type: Boolean, default: true },
+  }],
 
   // 15. Projects
   projects: [{
@@ -163,6 +191,13 @@ const resumeSchema = new mongoose.Schema({
     description: { type: String, trim: true, maxlength: [1000, 'Project description cannot exceed 1000 characters'] },
     technologies: [{ type: String, trim: true }],
     url: { type: String, trim: true },
+    isVisible: { type: Boolean, default: true },
+  }],
+  projectDetails: [{
+    name: { type: String, required: true, trim: true },
+    year: { type: Number },
+    organization: { type: String, trim: true },
+    status: { type: String, enum: ['Ongoing', 'Completed'], default: 'Completed' },
     isVisible: { type: Boolean, default: true },
   }],
 
@@ -175,8 +210,17 @@ const resumeSchema = new mongoose.Schema({
     isVisible: { type: Boolean, default: true },
   }],
 
+  // Hobbies
+  hobbies: [{ type: String, trim: true }],
+
   // 17. Professional Memberships
   professionalMemberships: [{ type: String, trim: true }],
+  membershipDetails: [{
+    organization: { type: String, trim: true },
+    type: { type: String, enum: ['Lifetime', 'Full time', 'Associate', 'Other'], default: 'Full time' },
+    memberNo: { type: String, trim: true },
+    isVisible: { type: Boolean, default: true },
+  }],
 
   // 18. Computer Skills
   computerSkills: [{ type: String, trim: true }],
