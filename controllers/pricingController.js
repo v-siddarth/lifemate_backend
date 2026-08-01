@@ -16,6 +16,7 @@ const {
 } = require('../services/pricingConfigService');
 const Employer = require('../models/Employer');
 const JobSeeker = require('../models/JobSeeker');
+const Coupon = require('../models/Coupon');
 const SubscriptionEventLog = require('../models/SubscriptionEventLog');
 const {
   getRazorpayCredentials,
@@ -547,7 +548,7 @@ exports.createCheckoutSubscription = async (req, res) => {
       return forbiddenResponse(res, 'Only employer and job seeker subscriptions are supported');
     }
 
-    const { planId } = req.body || {};
+    const { planId, couponCode } = req.body || {};
     if (!planId || typeof planId !== 'string') {
       return validationErrorResponse(res, [{ field: 'planId', message: 'planId is required' }]);
     }
@@ -568,16 +569,65 @@ exports.createCheckoutSubscription = async (req, res) => {
       ]);
     }
 
-    if (Number(selectedPlan.price) <= 0) {
-      if (audience !== 'employer' || planId !== 'Free') {
+    let isFullyDiscounted = false;
+    let appliedCoupon = null;
+
+    if (couponCode) {
+      const coupon = await Coupon.findOne({ code: couponCode.toUpperCase() });
+      if (!coupon) {
+        return errorResponse(res, 404, 'Invalid coupon code');
+      }
+      if (!coupon.isActive) {
+        return errorResponse(res, 400, 'This coupon is no longer active');
+      }
+      if (coupon.expiresAt && new Date() > coupon.expiresAt) {
+        return errorResponse(res, 400, 'This coupon has expired');
+      }
+      if (coupon.usageLimit > 0 && coupon.usageCount >= coupon.usageLimit) {
+        return errorResponse(res, 400, 'This coupon usage limit has been reached');
+      }
+      if (coupon.applicablePlans && coupon.applicablePlans.length > 0 && !coupon.applicablePlans.includes(planId)) {
+        return errorResponse(res, 400, 'This coupon is not applicable for the selected plan');
+      }
+
+      if (coupon.discountPercentage === 100) {
+        isFullyDiscounted = true;
+        appliedCoupon = coupon;
+      } else {
+        return errorResponse(res, 400, 'Currently only 100% discount coupons are supported for automatic bypass.');
+      }
+    }
+
+    if (Number(selectedPlan.price) <= 0 || isFullyDiscounted) {
+      if (!isFullyDiscounted && (audience !== 'employer' || planId !== 'Free')) {
         return validationErrorResponse(res, [
           { field: 'planId', message: 'Selected paid plan is missing a positive price' },
         ]);
       }
 
-      await applyFreePlanToEmployer({ employer: owner, planId });
+      if (audience === 'employer') {
+        await applyPaidPlanToEmployer({
+          employer: owner,
+          planId,
+          razorpaySubscriptionId: `coupon_${appliedCoupon ? appliedCoupon.code : 'free'}`,
+          razorpayStatus: 'active',
+        });
+      } else {
+        await applyPaidPlanToJobSeeker({
+          jobSeeker: owner,
+          planId,
+          razorpaySubscriptionId: `coupon_${appliedCoupon ? appliedCoupon.code : 'free'}`,
+          razorpayStatus: 'active',
+        });
+      }
+
+      if (appliedCoupon) {
+        appliedCoupon.usageCount += 1;
+        await appliedCoupon.save();
+      }
+
       await owner.save();
-      return successResponse(res, 200, 'Free plan activated', {
+      return successResponse(res, 200, isFullyDiscounted ? 'Coupon applied and plan activated' : 'Free plan activated', {
         paymentRequired: false,
         subscription: owner.subscription,
       });

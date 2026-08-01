@@ -19,6 +19,7 @@ const adminRoutes = require('./routes/admin');
 const pricingRoutes = require('./routes/pricing');
 const pricingController = require('./controllers/pricingController');
 const newsletterRoutes = require('./routes/newsletter');
+const couponRoutes = require('./routes/couponRoutes');
 const passport = require('./config/passport');
 const { errorResponse } = require('./utils/response');
 const {
@@ -101,6 +102,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/pricing', pricingRoutes);
 app.use('/api/resume', resumeRoutes);
 app.use('/api/newsletter', newsletterRoutes);
+app.use('/api/coupons', couponRoutes);
 
 app.get('/health', (req, res) => {
   res.status(200).json({

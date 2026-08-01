@@ -501,6 +501,10 @@ const jobSeekerSchema = new mongoose.Schema({
       type: String,
       enum: ['Fixed Shift', 'Rotational Shift', 'Night Shift', 'Day', 'Night', 'Rotating', 'Flexible'],
     }],
+    fixedShiftTime: {
+      type: String,
+      trim: true,
+    },
     expectedSalary: {
       min: {
         type: Number,
