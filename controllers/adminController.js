@@ -141,6 +141,20 @@ exports.changeUserRole = async (req, res) => {
   }
 };
 
+// DELETE /api/admin/users/:id
+exports.deleteUser = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return notFoundResponse(res, 'User not found');
+    
+    await User.findByIdAndDelete(req.params.id);
+    return successResponse(res, 200, 'User deleted successfully');
+  } catch (err) {
+    console.error('Admin delete user error:', err);
+    return errorResponse(res, 500, 'Failed to delete user');
+  }
+};
+
 // GET /api/admin/employers
 exports.listEmployers = async (req, res) => {
   try {
@@ -203,6 +217,20 @@ exports.unverifyEmployer = async (req, res) => {
   } catch (err) {
     console.error('Admin unverify employer error:', err);
     return errorResponse(res, 500, 'Failed to unverify employer');
+  }
+};
+
+// DELETE /api/admin/employers/:id
+exports.deleteEmployer = async (req, res) => {
+  try {
+    const employer = await Employer.findById(req.params.id);
+    if (!employer) return notFoundResponse(res, 'Employer not found');
+    
+    await Employer.findByIdAndDelete(req.params.id);
+    return successResponse(res, 200, 'Employer deleted successfully');
+  } catch (err) {
+    console.error('Admin delete employer error:', err);
+    return errorResponse(res, 500, 'Failed to delete employer');
   }
 };
 

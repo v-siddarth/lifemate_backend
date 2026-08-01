@@ -40,6 +40,7 @@ const normalizeScreeningQuestions = (raw) => {
 const buildJobFilters = (q) => {
   const f = {};
   if (q.status) f.status = q.status;
+  if (q.employerId) f.employer = q.employerId;
   if (q.specialization) f.specialization = q.specialization;
   if (q.city) f['location.city'] = q.city;
   if (q.state) f['location.state'] = q.state;

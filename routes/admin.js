@@ -10,11 +10,13 @@ router.use(authenticate, requireAdmin);
 router.get('/users', adminController.listUsers);
 router.patch('/users/:id/status', adminController.updateUserStatus);
 router.patch('/users/:id/role', adminController.changeUserRole);
+router.delete('/users/:id', adminController.deleteUser);
 
 // Employers management
 router.get('/employers', adminController.listEmployers);
 router.patch('/employers/:id/verify', adminController.verifyEmployer);
 router.patch('/employers/:id/unverify', adminController.unverifyEmployer);
+router.delete('/employers/:id', adminController.deleteEmployer);
 
 // Jobs moderation
 router.get('/jobs', adminController.listJobs);
