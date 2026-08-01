@@ -50,6 +50,11 @@ const jobSchema = new mongoose.Schema({
     default: 'Full-time',
     index: true,
   },
+  vacancies: {
+    type: Number,
+    default: 1,
+    min: 1,
+  },
   shift: {
     type: String,
     enum: ['Day', 'Night', 'Rotating', 'Flexible'],
