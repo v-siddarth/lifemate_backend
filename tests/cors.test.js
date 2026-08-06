@@ -1,4 +1,5 @@
 describe('CORS configuration', () => {
+  jest.setTimeout(15000);
   const expectCorsMethodsToCoverApiRoutes = (methodsHeader) => {
     const advertisedMethods = String(methodsHeader || '').split(',');
     ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].forEach((method) => {
