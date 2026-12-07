@@ -356,11 +356,11 @@ async function generateAndUploadResumePDF(resumeData, _jobSeekerId, options = {}
     const pdfBuffer = await generateResumePDF(resumeData, options);
     const fileName = `${resumeData.personalInfo?.fullName?.replace(/[^a-z0-9]/gi, "_") || "Resume"}_${Date.now()}.pdf`;
 
-    const uploadResult = await uploadToDrive(pdfBuffer, fileName, "application/pdf", RESUME_FOLDER_ID);
+    const uploadResult = await uploadToDrive(pdfBuffer, fileName, RESUME_FOLDER_ID, "application/pdf");
 
     return {
       url: uploadResult.webViewLink,
-      driveFileId: uploadResult.id,
+      driveFileId: uploadResult.fileId || uploadResult.id,
       fileName,
     };
   } catch (error) {
